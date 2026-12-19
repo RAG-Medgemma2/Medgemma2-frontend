@@ -3,11 +3,17 @@ import { forwardJsonError, getBackendUrl } from "@/lib/backend";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+function authHeaders(request: NextRequest): HeadersInit {
+  const auth = request.headers.get("authorization");
+  return auth ? { Authorization: auth } : {};
+}
+
+export async function GET(request: NextRequest) {
   const backendUrl = getBackendUrl();
   try {
     const response = await fetch(`${backendUrl}/api/documents`, {
       method: "GET",
+      headers: authHeaders(request),
       cache: "no-store",
     });
 
@@ -38,8 +44,18 @@ export async function POST(request: NextRequest) {
     const filename = "name" in file && typeof file.name === "string" ? file.name : "document.txt";
     outgoingFormData.append("file", file, filename);
 
+    const title = incomingFormData.get("title");
+    if (typeof title === "string" && title.trim()) {
+      outgoingFormData.append("title", title.trim());
+    }
+    const category = incomingFormData.get("category");
+    if (typeof category === "string" && category.trim()) {
+      outgoingFormData.append("category", category.trim());
+    }
+
     const response = await fetch(`${backendUrl}/api/documents`, {
       method: "POST",
+      headers: authHeaders(request),
       body: outgoingFormData,
       cache: "no-store",
     });

@@ -7,12 +7,13 @@ export async function POST(request: NextRequest) {
   const backendUrl = getBackendUrl();
   try {
     const body = await request.json();
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const auth = request.headers.get("authorization");
+    if (auth) headers.Authorization = auth;
 
     const response = await fetch(`${backendUrl}/api/chat`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers,
       body: JSON.stringify(body),
       cache: "no-store",
     });
