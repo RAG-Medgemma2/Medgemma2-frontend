@@ -71,6 +71,19 @@ export interface DifferentialItem {
   rationale?: string | null;
 }
 
+export interface CaseMessageItem {
+  id: string;
+  case_id: string;
+  sender_role: "patient" | "assistant" | string;
+  input_mode: "text" | "voice" | string;
+  content: string;
+  is_followup_question: boolean;
+  followup_questions: string[];
+  quick_replies: string[];
+  confidence?: number | null;
+  created_at: string;
+}
+
 export interface AIPredictionItem {
   id: string;
   case_id: string;
@@ -79,6 +92,7 @@ export interface AIPredictionItem {
   model_name: string;
   predicted_disease?: string | null;
   predicted_icd10?: string | null;
+  confidence_score?: number | null;
   differential_diagnoses: DifferentialItem[];
   raw_answer_markdown: string;
   red_flags_detected: boolean;
@@ -124,8 +138,10 @@ export interface SymptomCaseItem {
   input_mode: "text" | "voice";
   symptom_text: string;
   patient_context?: Record<string, string | number | null> | null;
-  status: "pending_review" | "reviewed" | "finalized";
+  status: "gathering_info" | "pending_review" | "reviewed" | "finalized";
+  needs_followup: boolean;
   blinded: boolean;
+  messages: CaseMessageItem[];
   latest_ai_prediction?: AIPredictionItem | null;
   ai_predictions: AIPredictionItem[];
   clinician_diagnoses: ClinicianDiagnosisItem[];
