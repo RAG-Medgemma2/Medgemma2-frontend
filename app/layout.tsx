@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "MedGemma 2 · Medical RAG Clinical Assistant",
+  title: "MedGemma 2 · วิเคราะห์อาการด้วยข้อความและเสียง (Symptom Checker & RAG)",
   description:
-    "Evidence-based Thai & English Medical RAG Assistant powered by MedGemma 2 (e4b), BGE-M3 embeddings, and PostgreSQL pgvector.",
+    "พิมพ์หรือพูดเพื่อบอกอาการเป็นภาษาไทยหรือภาษาอังกฤษ ให้ MedGemma 2 ช่วยวิเคราะห์แนวโน้มอาการ พร้อมรองรับคลังเอกสารอ้างอิงทางการแพทย์ (RAG)",
 };
 
 export default function RootLayout({

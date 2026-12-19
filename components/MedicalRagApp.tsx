@@ -27,6 +27,7 @@ export function MedicalRagApp() {
   const [isThinking, setIsThinking] = useState(false);
   const [topK, setTopK] = useState(4);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
 
   const fetchHealth = useCallback(async () => {
     try {
@@ -199,24 +200,26 @@ export function MedicalRagApp() {
   return (
     <div className="flex h-screen overflow-hidden bg-surface-canvas">
       {/* Desktop Sidebar */}
-      <div className="hidden lg:block w-[330px] shrink-0 h-full">
-        <DocumentSidebar
-          documents={documents}
-          loadingDocs={loadingDocs}
-          uploading={uploading}
-          deletingId={deletingId}
-          uploadError={uploadError}
-          uploadSuccess={uploadSuccess}
-          health={health}
-          onUpload={handleUpload}
-          onDelete={handleDelete}
-          onRefresh={refreshAll}
-          onDismissBanner={() => {
-            setUploadError(null);
-            setUploadSuccess(null);
-          }}
-        />
-      </div>
+      {desktopSidebarOpen && (
+        <div className="hidden lg:block w-[330px] shrink-0 h-full">
+          <DocumentSidebar
+            documents={documents}
+            loadingDocs={loadingDocs}
+            uploading={uploading}
+            deletingId={deletingId}
+            uploadError={uploadError}
+            uploadSuccess={uploadSuccess}
+            health={health}
+            onUpload={handleUpload}
+            onDelete={handleDelete}
+            onRefresh={refreshAll}
+            onDismissBanner={() => {
+              setUploadError(null);
+              setUploadSuccess(null);
+            }}
+          />
+        </div>
+      )}
 
       {/* Mobile Drawer Sidebar */}
       {mobileSidebarOpen && (
@@ -253,10 +256,12 @@ export function MedicalRagApp() {
         isThinking={isThinking}
         documentCount={documents.length}
         topK={topK}
+        desktopSidebarOpen={desktopSidebarOpen}
         onTopKChange={setTopK}
         onSendQuestion={handleSendQuestion}
         onClearChat={() => setMessages([])}
         onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+        onToggleDesktopSidebar={() => setDesktopSidebarOpen((prev) => !prev)}
       />
     </div>
   );
