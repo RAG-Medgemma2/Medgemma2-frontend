@@ -3,64 +3,134 @@ name: Frontend CI/CD & GitOps Deploy
 on:
   push:
     branches:
-      - develop
       - main
+      - develop
   pull_request:
     branches:
-      - develop
       - main
+      - develop
+    types:
+      - opened
+      - synchronize
+      - reopened
+
+# Cancel outdated PR CI runs automatically; preserve push deploys to completion
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ghcr.io/rag-medgemma2/medgemma2-frontend
 
 jobs:
-  validate:
-    name: Typecheck & Production Build
+  build-and-verify:
+    name: Type Check, Lint & Build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 20
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
-          cache: npm
+          node-version: 22
+          cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
 
-      - name: TypeScript typecheck
-        run: npm run typecheck
+      - name: TypeScript Type Check
+        run: npm run type-check
 
-      - name: Production build
+      - name: Lint Code
+        run: npm run lint
+
+      - name: Build Project
         run: npm run build
+
+  codeql:
+    name: CodeQL Analysis
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Initialize CodeQL for JavaScript & TypeScript (build-mode: none requires no build step)
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          build-mode: none
+
+      # Run CodeQL analysis and write SARIF locally (upload: never works on private repos without GHAS)
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:javascript-typescript"
+          upload: never
+          output: sarif-results
+
+      # Summarize CodeQL findings into the workflow Job Summary and fail if error-level alerts are found
+      - name: Check CodeQL SARIF results
+        run: |
+          SARIF_FILE=$(find sarif-results -name '*.sarif' | head -n 1)
+          TOTAL=$(jq '[.runs[].results[]] | length' "$SARIF_FILE")
+          ERRORS=$(jq '[.runs[].results[] | select(.level == "error")] | length' "$SARIF_FILE")
+          echo "### CodeQL Security Scan Summary (Frontend)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Total findings:** $TOTAL" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Error-level findings:** $ERRORS" >> "$GITHUB_STEP_SUMMARY"
+          echo "CodeQL findings: total=$TOTAL, errors=$ERRORS"
+          if [ "$ERRORS" -gt 0 ]; then
+            echo "::error::CodeQL detected $ERRORS error-level security findings."
+            jq -r '.runs[].results[] | select(.level == "error") | "\(.ruleId): \(.message.text)"' "$SARIF_FILE"
+            exit 1
+          fi
+
+      # Upload SARIF report as a downloadable workflow artifact
+      - name: Upload SARIF artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeql-sarif-javascript-typescript
+          path: sarif-results/
+          retention-days: 7
 
   build-and-deploy:
     name: Build, Push GHCR & Update GitOps
-    needs: validate
+    needs: [build-and-verify, codeql]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+
     steps:
       - name: Checkout frontend repository
         uses: actions/checkout@v4
 
-      - name: Determine environment and image tags
+      - name: Determine environment, GitOps branch, and image tags
         id: meta
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
           if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
             ENV_DIR="prod"
             TAG_PREFIX="prod"
+            GITOPS_BRANCH="main"
           else
             ENV_DIR="dev"
             TAG_PREFIX="dev"
+            GITOPS_BRANCH="develop"
           fi
           echo "env_dir=${ENV_DIR}" >> "$GITHUB_OUTPUT"
+          echo "gitops_branch=${GITOPS_BRANCH}" >> "$GITHUB_OUTPUT"
           echo "sha_tag=${TAG_PREFIX}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           echo "latest_tag=${TAG_PREFIX}-latest" >> "$GITHUB_OUTPUT"
 
@@ -89,7 +159,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: RAG-Medgemma2/Medgemma2-gitops
-          ref: main
+          ref: ${{ steps.meta.outputs.gitops_branch }}
           token: ${{ secrets.GITOPS_TOKEN }}
           path: gitops
 
@@ -107,11 +177,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           TARGET_FILE="${{ steps.meta.outputs.env_dir }}/frontend.yaml"
+          GITOPS_BRANCH="${{ steps.meta.outputs.gitops_branch }}"
           if git diff --quiet "${TARGET_FILE}"; then
             echo "No changes to commit."
             exit 0
           fi
           git add "${TARGET_FILE}"
           git commit -m "chore(${{ steps.meta.outputs.env_dir }}): bump rag-frontend to ${{ steps.meta.outputs.sha_tag }}"
-          git pull --rebase origin main
-          git push origin main
+          git pull --rebase origin "${GITOPS_BRANCH}"
+          git push origin "${GITOPS_BRANCH}"
