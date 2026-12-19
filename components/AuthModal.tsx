@@ -235,14 +235,20 @@ export function AuthModal({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className={role === "patient" ? "" : "grid grid-cols-1 sm:grid-cols-2 gap-3"}>
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
                       บทบาท (Role)
                     </label>
                     <select
                       value={role}
-                      onChange={(e) => setRole(e.target.value as UserRole)}
+                      onChange={(e) => {
+                        const nextRole = e.target.value as UserRole;
+                        setRole(nextRole);
+                        if (nextRole === "patient") {
+                          setSpecialty("");
+                        }
+                      }}
                       className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-clinical-600/20 focus:border-clinical-600"
                     >
                       <option value="patient">คนไข้ / ผู้รับบริการ</option>
@@ -251,18 +257,26 @@ export function AuthModal({
                       <option value="admin">ผู้ดูแลระบบ (Admin)</option>
                     </select>
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      สาขา / หน่วยงาน (ถ้ามี)
-                    </label>
-                    <input
-                      type="text"
-                      value={specialty}
-                      onChange={(e) => setSpecialty(e.target.value)}
-                      placeholder="เช่น อายุรศาสตร์ / รพ.สต."
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-clinical-600/20 focus:border-clinical-600"
-                    />
-                  </div>
+                  {role !== "patient" && (
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        สาขา / หน่วยงาน (ถ้ามี)
+                      </label>
+                      <input
+                        type="text"
+                        value={specialty}
+                        onChange={(e) => setSpecialty(e.target.value)}
+                        placeholder={
+                          role === "doctor"
+                            ? "เช่น อายุรศาสตร์, เวชศาสตร์ครอบครัว"
+                            : role === "public_health"
+                            ? "เช่น รพ.สต., สสจ."
+                            : "เช่น ฝ่ายวิจัย / ผู้ดูแลระบบ"
+                        }
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-clinical-600/20 focus:border-clinical-600"
+                      />
+                    </div>
+                  )}
                 </div>
               </>
             )}
