@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Loader2, LogIn, ShieldCheck, UserPlus, X } from "lucide-react";
-import { apiFetch, roleBadgeClass, roleLabelTh } from "@/lib/api";
+import { apiFetch, DEFAULT_DEMO_ACCOUNTS, roleBadgeClass, roleLabelTh } from "@/lib/api";
 import type { DemoAccountInfo, UserPublic, UserRole } from "@/lib/types";
 
 interface AuthModalProps {
@@ -30,6 +30,31 @@ export function AuthModal({
 
   if (!isOpen) return null;
 
+  const visibleDemoAccounts =
+    demoAccounts.length > 0 ? demoAccounts : DEFAULT_DEMO_ACCOUNTS;
+
+  const handleDemoLogin = async (acc: DemoAccountInfo) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ access_token: string; user: UserPublic }>(
+        "/api/auth/demo-login",
+        {
+          method: "POST",
+          body: JSON.stringify({ role: acc.role, email: acc.email }),
+        },
+        null
+      );
+      onAuthenticated(res.access_token, res.user);
+      onClose();
+    } catch {
+      // Fallback to classic password login if backend is on an older branch
+      await handleLogin(acc.email, acc.password);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleLogin = async (targetEmail: string, targetPassword: string) => {
     setLoading(true);
     setError(null);
@@ -45,7 +70,12 @@ export function AuthModal({
       onAuthenticated(res.access_token, res.user);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "เข้าสู่ระบบไม่สำเร็จ");
+      const msg = err instanceof Error ? err.message : "เข้าสู่ระบบไม่สำเร็จ";
+      setError(
+        msg.includes("fetch failed")
+          ? "เชื่อมต่อ Backend (พอร์ต 8000) ไม่ได้ กรุณาตรวจสอบว่า Backend กำลังรันอยู่"
+          : msg
+      );
     } finally {
       setLoading(false);
     }
@@ -84,7 +114,12 @@ export function AuthModal({
       onAuthenticated(res.access_token, res.user);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "ลงทะเบียนไม่สำเร็จ");
+      const msg = err instanceof Error ? err.message : "ลงทะเบียนไม่สำเร็จ";
+      setError(
+        msg.includes("fetch failed")
+          ? "เชื่อมต่อ Backend (พอร์ต 8000) ไม่ได้ กรุณาตรวจสอบว่า Backend กำลังรันอยู่"
+          : msg
+      );
     } finally {
       setLoading(false);
     }
@@ -111,39 +146,37 @@ export function AuthModal({
         </div>
 
         <div className="p-5 space-y-5 max-h-[82vh] overflow-y-auto">
-          {/* Quick 1-Click Demo Role Switcher */}
-          {demoAccounts.length > 0 && (
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
-                บัญชีทดลองคลิกเดียว (Mock Demo Accounts · รหัสผ่าน: demo1234)
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {demoAccounts.map((acc) => (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    disabled={loading}
-                    onClick={() => void handleLogin(acc.email, acc.password)}
-                    className="flex flex-col items-start rounded-xl border border-slate-200 hover:border-clinical-600/60 hover:bg-clinical-50/40 px-3 py-2.5 text-left transition-all disabled:opacity-50"
+          {/* Quick 1-Click Demo Role Switcher — ALWAYS visible */}
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+              บัญชีทดลองคลิกเดียว (รหัสผ่าน: demo1234 — กดเลือกเพื่อใช้งานทันที)
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {visibleDemoAccounts.map((acc) => (
+                <button
+                  key={acc.email}
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void handleDemoLogin(acc)}
+                  className="flex flex-col items-start rounded-xl border border-slate-200 hover:border-clinical-600/60 hover:bg-clinical-50/40 px-3 py-2.5 text-left transition-all disabled:opacity-50"
+                >
+                  <span
+                    className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold mb-1 ${roleBadgeClass(
+                      acc.role
+                    )}`}
                   >
-                    <span
-                      className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold mb-1 ${roleBadgeClass(
-                        acc.role
-                      )}`}
-                    >
-                      {roleLabelTh(acc.role)}
-                    </span>
-                    <span className="text-xs font-semibold text-slate-900 truncate w-full">
-                      {acc.full_name}
-                    </span>
-                    <span className="text-[11px] text-slate-500 truncate w-full">
-                      {acc.email}
-                    </span>
-                  </button>
-                ))}
-              </div>
+                    {roleLabelTh(acc.role)}
+                  </span>
+                  <span className="text-xs font-semibold text-slate-900 truncate w-full">
+                    {acc.full_name}
+                  </span>
+                  <span className="text-[11px] text-slate-500 truncate w-full">
+                    {acc.email}
+                  </span>
+                </button>
+              ))}
             </div>
-          )}
+          </div>
 
           {/* Mode Tabs */}
           <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">

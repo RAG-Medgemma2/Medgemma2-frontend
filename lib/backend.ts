@@ -1,6 +1,9 @@
 export function getBackendUrl(): string {
-  const raw = process.env.BACKEND_URL || "http://localhost:8000";
-  return raw.replace(/\/+$/, "");
+  const raw = (process.env.BACKEND_URL || "http://127.0.0.1:8000").trim();
+  // On Windows with Node.js 18+/22, `localhost` often resolves to IPv6 `::1`,
+  // while Uvicorn listens on IPv4 `127.0.0.1`, causing `fetch failed`.
+  const normalized = raw.replace(/^http:\/\/localhost(?=[:/]|$)/i, "http://127.0.0.1");
+  return normalized.replace(/\/+$/, "");
 }
 
 export async function forwardJsonError(response: Response): Promise<{ detail: string }> {
