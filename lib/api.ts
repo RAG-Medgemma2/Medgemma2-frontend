@@ -1,4 +1,37 @@
+import type { DemoAccountInfo } from "./types";
+
 const TOKEN_STORAGE_KEY = "medgemma2_access_token";
+
+export const DEFAULT_DEMO_ACCOUNTS: DemoAccountInfo[] = [
+  {
+    email: "patient@medgemma.local",
+    password: "demo1234",
+    full_name: "คุณกานดา รักสุขภาพ",
+    role: "patient",
+    specialty: null,
+  },
+  {
+    email: "doctor@medgemma.local",
+    password: "demo1234",
+    full_name: "พญ. ศิริพร สุขสวัสดิ์",
+    role: "doctor",
+    specialty: "อายุรศาสตร์ทั่วไป (Internal Medicine)",
+  },
+  {
+    email: "publichealth@medgemma.local",
+    password: "demo1234",
+    full_name: "คุณสมชาย ใจดี",
+    role: "public_health",
+    specialty: "นักวิชาการสาธารณสุขปฏิบัติการ (รพ.สต.)",
+  },
+  {
+    email: "admin@medgemma.local",
+    password: "demo1234",
+    full_name: "ผศ.นพ. ธนกร พิทักษ์เวช (Admin)",
+    role: "admin",
+    specialty: "Clinical AI & Medical Informatics",
+  },
+];
 
 export function getStoredToken(): string | null {
   if (typeof window === "undefined") return null;

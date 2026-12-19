@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
+  AlertCircle,
   BarChart3,
   ClipboardCheck,
   Loader2,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import {
   apiFetch,
+  DEFAULT_DEMO_ACCOUNTS,
   getStoredToken,
   roleBadgeClass,
   roleLabelTh,
@@ -40,13 +42,62 @@ function defaultTabForRole(role: string): AppTab {
 
 export function MedicalRagApp() {
   const [user, setUser] = useState<UserPublic | null>(null);
-  const [demoAccounts, setDemoAccounts] = useState<DemoAccountInfo[]>([]);
+  const [demoAccounts, setDemoAccounts] = useState<DemoAccountInfo[]>(DEFAULT_DEMO_ACCOUNTS);
   const [diseases, setDiseases] = useState<DiseaseItem[]>([]);
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>("patient");
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [booting, setBooting] = useState(true);
   const [switchingRole, setSwitchingRole] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+
+  const loginWithDemoRole = useCallback(
+    async (role: string): Promise<UserPublic | null> => {
+      try {
+        const res = await apiFetch<{ access_token: string; user: UserPublic }>(
+          "/api/auth/demo-login",
+          {
+            method: "POST",
+            body: JSON.stringify({ role }),
+          },
+          null
+        );
+        setStoredToken(res.access_token);
+        setUser(res.user);
+        setSwitchError(null);
+        return res.user;
+      } catch {
+        // Fallback to classic password login if backend is on an older commit
+        const account =
+          demoAccounts.find((a) => a.role === role) ||
+          DEFAULT_DEMO_ACCOUNTS.find((a) => a.role === role);
+        if (!account) return null;
+        try {
+          const res = await apiFetch<{ access_token: string; user: UserPublic }>(
+            "/api/auth/login",
+            {
+              method: "POST",
+              body: JSON.stringify({ email: account.email, password: account.password }),
+            },
+            null
+          );
+          setStoredToken(res.access_token);
+          setUser(res.user);
+          setSwitchError(null);
+          return res.user;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "เชื่อมต่อ Backend ไม่สำเร็จ";
+          setSwitchError(
+            msg.includes("fetch failed")
+              ? "เชื่อมต่อ Backend (พอร์ต 8000) ไม่ได้ กรุณาตรวจสอบว่า uvicorn และ PostgreSQL กำลังรันอยู่"
+              : msg
+          );
+          return null;
+        }
+      }
+    },
+    [demoAccounts]
+  );
 
   const bootstrap = useCallback(async () => {
     setBooting(true);
@@ -58,8 +109,9 @@ export function MedicalRagApp() {
       ]);
 
       if (healthRes.status === "fulfilled") setHealth(healthRes.value);
-      const demos = demosRes.status === "fulfilled" ? demosRes.value : [];
-      setDemoAccounts(demos);
+      if (demosRes.status === "fulfilled" && demosRes.value.length > 0) {
+        setDemoAccounts(demosRes.value);
+      }
       if (diseasesRes.status === "fulfilled") setDiseases(diseasesRes.value);
 
       const existingToken = getStoredToken();
@@ -74,32 +126,15 @@ export function MedicalRagApp() {
         }
       }
 
-      // Auto-login as demo patient on first visit so user can test immediately
-      const defaultPatient = demos.find((a) => a.role === "patient") || demos[0];
-      if (defaultPatient) {
-        try {
-          const loginRes = await apiFetch<{ access_token: string; user: UserPublic }>(
-            "/api/auth/login",
-            {
-              method: "POST",
-              body: JSON.stringify({
-                email: defaultPatient.email,
-                password: defaultPatient.password,
-              }),
-            },
-            null
-          );
-          setStoredToken(loginRes.access_token);
-          setUser(loginRes.user);
-          setActiveTab(defaultTabForRole(loginRes.user.role));
-        } catch {
-          // Backend might be offline; user can still open auth modal
-        }
+      // Auto-login as demo patient on first visit so user can immediately ask symptoms
+      const demoUser = await loginWithDemoRole("patient");
+      if (demoUser) {
+        setActiveTab(defaultTabForRole(demoUser.role));
       }
     } finally {
       setBooting(false);
     }
-  }, []);
+  }, [loginWithDemoRole]);
 
   useEffect(() => {
     void bootstrap();
@@ -108,26 +143,25 @@ export function MedicalRagApp() {
   const handleAuthenticated = (token: string, nextUser: UserPublic) => {
     setStoredToken(token);
     setUser(nextUser);
+    setSwitchError(null);
     setActiveTab(defaultTabForRole(nextUser.role));
   };
 
   const handleQuickSwitch = async (role: string) => {
-    const account = demoAccounts.find((a) => a.role === role);
-    if (!account) {
-      setAuthModalOpen(true);
-      return;
-    }
     setSwitchingRole(true);
+    setSwitchError(null);
     try {
-      const res = await apiFetch<{ access_token: string; user: UserPublic }>(
-        "/api/auth/login",
-        {
-          method: "POST",
-          body: JSON.stringify({ email: account.email, password: account.password }),
-        },
-        null
-      );
-      handleAuthenticated(res.access_token, res.user);
+      const loggedIn = await loginWithDemoRole(role);
+      if (loggedIn) {
+        setActiveTab(defaultTabForRole(loggedIn.role));
+        // Refresh health & diseases if backend came back online
+        const [hRes, dRes] = await Promise.allSettled([
+          fetch("/api/health", { cache: "no-store" }).then((r) => r.json()),
+          apiFetch<DiseaseItem[]>("/api/diseases", {}, null),
+        ]);
+        if (hRes.status === "fulfilled") setHealth(hRes.value);
+        if (dRes.status === "fulfilled") setDiseases(dRes.value);
+      }
     } finally {
       setSwitchingRole(false);
     }
@@ -168,7 +202,7 @@ export function MedicalRagApp() {
                 <span className="truncate">
                   {isHealthy
                     ? `${health?.chat_model || "medgemma2:e4b"} · ${health?.embedding_model || "bge-m3"}`
-                    : "Symptom Triage & Benchmark Platform"}
+                    : "Backend offline — กดสลับบทบาทหลังเปิดพอร์ต 8000"}
                 </span>
               </div>
             </div>
@@ -276,7 +310,7 @@ export function MedicalRagApp() {
                 onClick={() => setAuthModalOpen(true)}
                 className="px-3.5 py-2 rounded-xl bg-clinical-700 text-white text-xs font-semibold"
               >
-                เข้าสู่ระบบ
+                เข้าสู่ระบบ / บัญชีทดลอง
               </button>
             )}
           </div>
@@ -288,7 +322,7 @@ export function MedicalRagApp() {
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="inline-flex items-center gap-1 text-slate-500 font-semibold mr-1">
                 <Users className="w-3.5 h-3.5" />
-                สลับบทบาททดลอง:
+                สลับบทบาททดลอง (รหัส: demo1234):
               </span>
               {[
                 { role: "patient", label: "คนไข้ (บอกอาการ)" },
@@ -364,6 +398,16 @@ export function MedicalRagApp() {
         </div>
       </header>
 
+      {/* Connection error banner if backend is unreachable */}
+      {switchError && (
+        <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 pt-3">
+          <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-2.5 text-xs text-rose-800 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+            <span>{switchError}</span>
+          </div>
+        </div>
+      )}
+
       {/* Main Content */}
       <main className="flex-1">
         {booting ? (
@@ -380,7 +424,7 @@ export function MedicalRagApp() {
         ) : (
           <PatientSymptomView
             currentUser={user}
-            onRequireLogin={() => setAuthModalOpen(true)}
+            onEnsureDemoPatient={() => loginWithDemoRole("patient")}
           />
         )}
       </main>

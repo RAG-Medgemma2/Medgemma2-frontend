@@ -31,7 +31,7 @@ import { CitationPills } from "./CitationPills";
 
 interface PatientSymptomViewProps {
   currentUser: UserPublic | null;
-  onRequireLogin: () => void;
+  onEnsureDemoPatient: () => Promise<UserPublic | null>;
 }
 
 const SYMPTOM_EXAMPLES = [
@@ -87,7 +87,7 @@ function statusBadge(status: string) {
 
 export function PatientSymptomView({
   currentUser,
-  onRequireLogin,
+  onEnsureDemoPatient,
 }: PatientSymptomViewProps) {
   const [cases, setCases] = useState<SymptomCaseItem[]>([]);
   const [selectedCase, setSelectedCase] = useState<SymptomCaseItem | null>(null);
@@ -200,10 +200,6 @@ export function PatientSymptomView({
   };
 
   const submitSymptom = async (overrideText?: string, overrideMode?: "text" | "voice") => {
-    if (!currentUser) {
-      onRequireLogin();
-      return;
-    }
     if (newCaseVoice.isListening) newCaseVoice.stopListening();
 
     const textToSend = (
@@ -213,6 +209,10 @@ export function PatientSymptomView({
 
     setSubmitting(true);
     setError(null);
+
+    if (!currentUser) {
+      await onEnsureDemoPatient();
+    }
 
     const patientContext: Record<string, string | number> = {};
     if (age.trim()) patientContext.age = Number(age) || age.trim();
@@ -234,7 +234,12 @@ export function PatientSymptomView({
       setCases((prev) => [created, ...prev]);
       setSelectedCase(created);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "ไม่สามารถส่งอาการเพื่อวิเคราะห์ได้");
+      const msg = err instanceof Error ? err.message : "ไม่สามารถส่งอาการเพื่อวิเคราะห์ได้";
+      setError(
+        msg.includes("fetch failed")
+          ? "เชื่อมต่อ Backend (พอร์ต 8000) ไม่ได้ กรุณาตรวจสอบว่า Backend และ PostgreSQL กำลังรันอยู่"
+          : msg
+      );
     } finally {
       setSubmitting(false);
     }
