@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertCircle,
@@ -43,6 +43,7 @@ function defaultTabForRole(role: string): AppTab {
 export function MedicalRagApp() {
   const [user, setUser] = useState<UserPublic | null>(null);
   const [demoAccounts, setDemoAccounts] = useState<DemoAccountInfo[]>(DEFAULT_DEMO_ACCOUNTS);
+  const demoAccountsRef = useRef<DemoAccountInfo[]>(DEFAULT_DEMO_ACCOUNTS);
   const [diseases, setDiseases] = useState<DiseaseItem[]>([]);
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>("patient");
@@ -69,7 +70,7 @@ export function MedicalRagApp() {
       } catch {
         // Fallback to classic password login if backend is on an older commit
         const account =
-          demoAccounts.find((a) => a.role === role) ||
+          demoAccountsRef.current.find((a) => a.role === role) ||
           DEFAULT_DEMO_ACCOUNTS.find((a) => a.role === role);
         if (!account) return null;
         try {
@@ -96,49 +97,59 @@ export function MedicalRagApp() {
         }
       }
     },
-    [demoAccounts]
+    []
   );
 
-  const bootstrap = useCallback(async () => {
-    setBooting(true);
-    try {
-      const [healthRes, demosRes, diseasesRes] = await Promise.allSettled([
-        fetch("/api/health", { cache: "no-store" }).then((r) => r.json()),
-        apiFetch<DemoAccountInfo[]>("/api/auth/demo-accounts", {}, null),
-        apiFetch<DiseaseItem[]>("/api/diseases", {}, null),
-      ]);
+  useEffect(() => {
+    let cancelled = false;
+    const runBootstrap = async () => {
+      setBooting(true);
+      try {
+        const [healthRes, demosRes, diseasesRes] = await Promise.allSettled([
+          fetch("/api/health", { cache: "no-store" }).then((r) => r.json()),
+          apiFetch<DemoAccountInfo[]>("/api/auth/demo-accounts", {}, null),
+          apiFetch<DiseaseItem[]>("/api/diseases", {}, null),
+        ]);
 
-      if (healthRes.status === "fulfilled") setHealth(healthRes.value);
-      if (demosRes.status === "fulfilled" && demosRes.value.length > 0) {
-        setDemoAccounts(demosRes.value);
-      }
-      if (diseasesRes.status === "fulfilled") setDiseases(diseasesRes.value);
+        if (cancelled) return;
+        if (healthRes.status === "fulfilled") setHealth(healthRes.value);
+        if (demosRes.status === "fulfilled" && demosRes.value.length > 0) {
+          demoAccountsRef.current = demosRes.value;
+          setDemoAccounts(demosRes.value);
+        }
+        if (diseasesRes.status === "fulfilled") setDiseases(diseasesRes.value);
 
-      const existingToken = getStoredToken();
-      if (existingToken) {
-        try {
-          const me = await apiFetch<UserPublic>("/api/auth/me", {}, existingToken);
-          setUser(me);
-          setActiveTab(defaultTabForRole(me.role));
-          return;
-        } catch {
-          setStoredToken(null);
+        const existingToken = getStoredToken();
+        if (existingToken) {
+          try {
+            const me = await apiFetch<UserPublic>("/api/auth/me", {}, existingToken);
+            if (!cancelled) {
+              setUser(me);
+              setActiveTab(defaultTabForRole(me.role));
+            }
+            return;
+          } catch {
+            setStoredToken(null);
+          }
+        }
+
+        // Auto-login as demo patient on first visit so user can immediately ask symptoms
+        const demoUser = await loginWithDemoRole("patient");
+        if (!cancelled && demoUser) {
+          setActiveTab(defaultTabForRole(demoUser.role));
+        }
+      } finally {
+        if (!cancelled) {
+          setBooting(false);
         }
       }
+    };
 
-      // Auto-login as demo patient on first visit so user can immediately ask symptoms
-      const demoUser = await loginWithDemoRole("patient");
-      if (demoUser) {
-        setActiveTab(defaultTabForRole(demoUser.role));
-      }
-    } finally {
-      setBooting(false);
-    }
+    void runBootstrap();
+    return () => {
+      cancelled = true;
+    };
   }, [loginWithDemoRole]);
-
-  useEffect(() => {
-    void bootstrap();
-  }, [bootstrap]);
 
   const handleAuthenticated = (token: string, nextUser: UserPublic) => {
     setStoredToken(token);

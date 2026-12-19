@@ -48,15 +48,15 @@ export function AdminRagStudio() {
       setDocuments(docs);
       setConfigs(cfgs);
       const active = cfgs.find((c) => c.is_active) || cfgs[0];
-      if (active && !systemPrompt) {
-        setSystemPrompt(active.system_prompt);
+      if (active) {
+        setSystemPrompt((prev) => prev || active.system_prompt);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "โหลดข้อมูล RAG ไม่สำเร็จ");
     } finally {
       setLoading(false);
     }
-  }, [systemPrompt]);
+  }, []);
 
   useEffect(() => {
     void loadAll();
